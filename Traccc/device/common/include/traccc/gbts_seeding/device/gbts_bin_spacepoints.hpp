@@ -53,8 +53,7 @@ struct gbts_bin_spacepoints_payload {
   /// Output: reduced (x, y, z, cluster width) per spacepoint after filtering
   vecmem::data::vector_view<float4> reducedSP;
   /// Output: one 64-bit node sort key per spacepoint, used to sort the nodes
-  /// by (eta bin, phi, spacepoint index). Rejected spacepoints get
-  /// @c gbts_sort_key_rejected.
+  /// by (eta bin, phi). Rejected spacepoints get @c gbts_sort_key_rejected.
   vecmem::data::vector_view<unsigned long long int> sort_keys;
   /// Output: the spacepoint index of each @c sort_keys slot; sorted
   /// alongside the keys by the gbts_sort_nodes launcher

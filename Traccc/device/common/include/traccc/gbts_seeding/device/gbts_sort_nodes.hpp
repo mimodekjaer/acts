@@ -51,14 +51,31 @@ struct gbts_sort_nodes_payload {
 
 /// @brief
 ///
-/// Gather nodes into their (eta bin, phi, spacepoint)-sorted slots and
+/// Order the nodes of equal sort keys by (z, r, spacepoint index).
+///
+/// Runs after the kernel launcher has sorted the (sort_keys, sort_values)
+/// pairs, so the node order depends neither on the input order of the
+/// spacepoints nor on whether the backend's sort is stable. The thread at
+/// the first slot of a run insertion-sorts the run, which is quadratic in
+/// its length; nodes of equal eta bin and phi are rare, so runs are short.
+///
+/// @param[in] thread_id Thread identifier for the kernel launch
+/// @param[in] payload   The global memory payload
+///
+template <concepts::thread_id1 thread_id_t>
+TRACCC_HOST_DEVICE inline void gbts_order_equal_keys(
+    const thread_id_t& thread_id, const gbts_sort_nodes_payload& payload);
+
+/// @brief
+///
+/// Gather nodes into their (eta bin, phi, z, r)-sorted slots and
 /// pack their geometry tuple.
 ///
 /// The kernel launcher first sorts the (sort_keys, sort_values) pairs
-/// built in gbts_bin_spacepoints; thread i then reads the spacepoint index
-/// at sort_values[i] and writes that spacepoint's node data at rank i
-/// directly. The eta-bin offsets are written by the threads where the eta
-/// bin of the sorted keys changes.
+/// built in gbts_bin_spacepoints and runs gbts_order_equal_keys; thread i
+/// then reads the spacepoint index at sort_values[i] and writes that
+/// spacepoint's node data at rank i directly. The eta-bin offsets are written
+/// by the threads where the eta bin of the sorted keys changes.
 ///
 /// @param[in] thread_id Thread identifier for the kernel launch
 /// @param[in] payload   The global memory payload

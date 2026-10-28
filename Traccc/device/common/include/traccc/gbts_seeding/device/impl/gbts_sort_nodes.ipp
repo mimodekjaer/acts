@@ -22,6 +22,57 @@
 namespace traccc::device {
 
 template <concepts::thread_id1 thread_id_t>
+TRACCC_HOST_DEVICE inline void gbts_order_equal_keys(
+    const thread_id_t& thread_id, const gbts_sort_nodes_payload& payload) {
+  const vecmem::device_vector<const float4> d_reducedSP(payload.reducedSP);
+  const vecmem::device_vector<const unsigned long long int> d_sort_keys(
+      payload.sort_keys);
+  vecmem::device_vector<unsigned int> d_sort_values(payload.sort_values);
+
+  const unsigned int globalIdx = thread_id.getGlobalThreadIdX();
+  const unsigned int blockDimX = thread_id.getBlockDimX();
+  const unsigned int gridDimX = thread_id.getGridDimX();
+
+  // The spacepoint index decides between nodes at the same position.
+  auto less = [&](const unsigned int a, const unsigned int b) {
+    const float4 spA = d_reducedSP[a];
+    const float4 spB = d_reducedSP[b];
+    if (spA.z != spB.z) {
+      return spA.z < spB.z;
+    }
+    const float rA = math::sqrt(spA.x * spA.x + spA.y * spA.y);
+    const float rB = math::sqrt(spB.x * spB.x + spB.y * spB.y);
+    if (rA != rB) {
+      return rA < rB;
+    }
+    return a < b;
+  };
+
+  for (unsigned int first = globalIdx; first < payload.nSp;
+       first += blockDimX * gridDimX) {
+    // Rejected spacepoints are not nodes, and a run belongs to its first slot.
+    const unsigned long long int key = d_sort_keys[first];
+    if (key == gbts_sort_key_rejected ||
+        (first > 0u && d_sort_keys[first - 1u] == key)) {
+      continue;
+    }
+    unsigned int end = first + 1u;
+    while (end < payload.nSp && d_sort_keys[end] == key) {
+      ++end;
+    }
+    for (unsigned int i = first + 1u; i < end; ++i) {
+      const unsigned int value = d_sort_values[i];
+      unsigned int j = i;
+      while (j > first && less(value, d_sort_values[j - 1u])) {
+        d_sort_values[j] = d_sort_values[j - 1u];
+        --j;
+      }
+      d_sort_values[j] = value;
+    }
+  }
+}
+
+template <concepts::thread_id1 thread_id_t>
 TRACCC_HOST_DEVICE inline void gbts_sort_nodes(
     const thread_id_t& thread_id, const gbts_sort_nodes_payload& payload) {
   const vecmem::device_vector<const float4> d_reducedSP(payload.reducedSP);

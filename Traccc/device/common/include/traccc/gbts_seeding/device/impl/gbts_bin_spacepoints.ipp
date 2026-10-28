@@ -33,23 +33,17 @@ TRACCC_HOST_DEVICE inline unsigned int float_ordered_bits(const float phi) {
   return ((u & 0x80000000u) != 0u) ? ~u : (u | 0x80000000u);
 }
 
-/// Node sort key layout, from the least significant bit up: the low bits
-/// of the spacepoint index (a tie-break between nodes of identical eta bin
-/// and phi only, not a lookup).
-inline constexpr unsigned int gbts_sort_key_index_bits = 12u;
+/// Node sort key layout: the eta bin in the upper and the ordered phi bits in
+/// the lower 32 bits. Nodes with equal keys are ordered afterwards by
+/// gbts_order_equal_keys, so the key carries no spacepoint index.
 inline constexpr unsigned int gbts_sort_key_phi_bits = 32u;
 inline constexpr unsigned int gbts_sort_key_eta_bits =
-    64u - gbts_sort_key_phi_bits - gbts_sort_key_index_bits;
-inline constexpr unsigned int gbts_sort_key_phi_shift =
-    gbts_sort_key_index_bits;
-inline constexpr unsigned int gbts_sort_key_eta_shift =
-    gbts_sort_key_index_bits + gbts_sort_key_phi_bits;
-/// Mask selecting the spacepoint-index bits of a node sort key
-inline constexpr unsigned long long int gbts_sort_key_index_mask =
-    (1ull << gbts_sort_key_index_bits) - 1ull;
-/// Largest number of eta bins the key's eta field can hold
-inline constexpr unsigned int gbts_sort_key_max_eta_bins =
-    1u << gbts_sort_key_eta_bits;
+    64u - gbts_sort_key_phi_bits;
+inline constexpr unsigned int gbts_sort_key_phi_shift = 0u;
+inline constexpr unsigned int gbts_sort_key_eta_shift = gbts_sort_key_phi_bits;
+/// Largest number of eta bins the key's eta field can hold; the all-ones
+/// bin belongs to the rejected key
+inline constexpr unsigned int gbts_sort_key_max_eta_bins = ~0u;
 /// Key of a rejected spacepoint, sorted after every node
 inline constexpr unsigned long long int gbts_sort_key_rejected = ~0ull;
 
@@ -167,17 +161,14 @@ TRACCC_HOST_DEVICE inline void gbts_bin_spacepoints(
     }
 
     // --- Stage 3: node_sort_key_write -----------
-    // Here we concatenate the eta bin, phi bits, and the spacepoint index
-    // into a single 64-bit integer. Which is then used to sort the nodes in the
-    // next stage.
+    // Here we concatenate the eta bin and phi bits into a single 64-bit
+    // integer. Which is then used to sort the nodes in the next stage.
     const float Phi = math::atan2(pos[1], pos[0]);
     d_sort_keys[globalIndex] =
         (static_cast<unsigned long long int>(eta_index)
          << gbts_sort_key_eta_shift) |
         (static_cast<unsigned long long int>(float_ordered_bits(Phi))
-         << gbts_sort_key_phi_shift) |
-        (static_cast<unsigned long long int>(globalIndex) &
-         gbts_sort_key_index_mask);
+         << gbts_sort_key_phi_shift);
   }
 }
 

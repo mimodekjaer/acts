@@ -63,6 +63,12 @@ __global__ void gbts_bin_spacepoints(
   device::gbts_bin_spacepoints(details::thread_id1{}, payload);
 }
 
+/// CUDA kernel for running @c traccc::device::gbts_order_equal_keys
+__global__ void gbts_order_equal_keys(
+    const device::gbts_sort_nodes_payload payload) {
+  device::gbts_order_equal_keys(details::thread_id1{}, payload);
+}
+
 /// CUDA kernel for running @c traccc::device::gbts_sort_nodes
 __global__ void gbts_sort_nodes(const device::gbts_sort_nodes_payload payload) {
   device::gbts_sort_nodes(details::thread_id1{}, payload);
@@ -183,8 +189,8 @@ void gbts_seeding_algorithm::gbts_bin_spacepoints_kernel(
 
 void gbts_seeding_algorithm::gbts_sort_nodes_kernel(
     const device::gbts_sort_nodes_payload& payload) const {
-  // Order the nodes by their (eta bin, phi, spacepoint index bits) keys,
-  // carrying the full spacepoint index along as the value.
+  // Order the nodes by their (eta bin, phi) keys, carrying the spacepoint
+  // index along as the value, then the nodes of equal keys by position.
   vecmem::device_vector<unsigned long long int> d_sort_keys(payload.sort_keys);
   vecmem::device_vector<unsigned int> d_sort_values(payload.sort_values);
   thrust::sort_by_key(thrust::cuda::par_nosync(
@@ -196,6 +202,9 @@ void gbts_seeding_algorithm::gbts_sort_nodes_kernel(
 
   const unsigned int n_threads = 256;
   const unsigned int n_blocks = 1 + (payload.nSp - 1) / n_threads;
+  kernels::gbts_order_equal_keys<<<n_blocks, n_threads, 0,
+                                   details::get_stream(stream())>>>(payload);
+  TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
   kernels::gbts_sort_nodes<<<n_blocks, n_threads, 0,
                              details::get_stream(stream())>>>(payload);
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
