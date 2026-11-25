@@ -15,6 +15,9 @@
 #include <thrust/count.h>
 #include <thrust/execution_policy.h>
 #include <thrust/iterator/counting_iterator.h>
+#include <vecmem/containers/data/vector_buffer.hpp>
+#include <vecmem/containers/vector.hpp>
+#include <vecmem/utils/copy.hpp>
 
 #include "CudaStream.hpp"
 #include "DeviceOps.hpp"
@@ -253,15 +256,19 @@ Tensor<T> cudaGatherCols(const Tensor<T> &tensor,
     return result;
   }
 
-  auto devIndices = Tensor<std::size_t>::Create({nColsDst, 1}, execContext);
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(devIndices.data(), indices.data(),
-                                  devIndices.nbytes(), cudaMemcpyHostToDevice,
-                                  stream));
+  assert(execContext.memoryResource != nullptr);
+  assert(execContext.copy != nullptr);
+  const vecmem::copy &copy = *execContext.copy;
+  vecmem::data::vector_buffer<std::size_t> devIndices(
+      nColsDst, *execContext.memoryResource);
+  copy(vecmem::get_data(indices), devIndices,
+       vecmem::copy::type::host_to_device)
+      ->ignore();
 
   dim3 blockDim = 256;
   dim3 gridDim = (total + blockDim.x - 1) / blockDim.x;
   gatherColsByIndexKernel<<<gridDim, blockDim, 0, stream>>>(
-      devIndices.data(), nRows, nColsSrc, nColsDst, tensor.data(),
+      devIndices.ptr(), nRows, nColsSrc, nColsDst, tensor.data(),
       result.data());
   ACTS_CUDA_CHECK(cudaGetLastError());
   return result;

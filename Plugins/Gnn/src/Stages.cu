@@ -16,6 +16,10 @@
 #include <thrust/execution_policy.h>
 #include <thrust/sort.h>
 #include <thrust/unique.h>
+#include <vecmem/containers/data/vector_buffer.hpp>
+#include <vecmem/containers/data/vector_view.hpp>
+#include <vecmem/containers/vector.hpp>
+#include <vecmem/utils/copy.hpp>
 
 #include "CudaStream.hpp"
 
@@ -59,40 +63,48 @@ PipelineTensors cudaRemoveUnusedNodes(PipelineTensors &&tensors,
                                       const ExecutionContext &execCtx) {
   const auto stream = getCudaStream(execCtx);
   assert(execCtx.memoryResource != nullptr);
+  assert(execCtx.copy != nullptr);
   std::pmr::memory_resource &mr = *execCtx.memoryResource;
+  const vecmem::copy &copy = *execCtx.copy;
   const auto nNodes = tensors.nodeFeatures.shape()[0];
   const auto nEdges = tensors.edgeIndex.shape()[1];
 
   // Copy edgeIndex into a scratch buffer — thrust needs a mutable working
   // copy and the edgeIndex tensor is remapped in-place later.
-  auto tmp = Tensor<std::int64_t>::Create({1, 2 * nEdges}, execCtx);
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(tmp.data(), tensors.edgeIndex.data(),
-                                  tmp.nbytes(), cudaMemcpyDeviceToDevice,
-                                  stream));
+  vecmem::data::vector_buffer<std::int64_t> tmp(2 * nEdges, mr);
+  copy(vecmem::data::vector_view<const std::int64_t>(2 * nEdges,
+                                                     tensors.edgeIndex.data()),
+       tmp, vecmem::copy::type::device_to_device)
+      ->ignore();
 
   // Sort + unique → sorted unique used-node indices in tmp[0..nUsed)
   thrust::sort(
       thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
-      tmp.data(), tmp.data() + 2 * nEdges);
+      tmp.ptr(), tmp.ptr() + 2 * nEdges);
   auto *uniqEnd = thrust::unique(
       thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
-      tmp.data(), tmp.data() + 2 * nEdges);
+      tmp.ptr(), tmp.ptr() + 2 * nEdges);
   // nUsed must be read on host — sync the stream just for this scalar
   ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-  const std::size_t nUsed = static_cast<std::size_t>(uniqEnd - tmp.data());
+  const std::size_t nUsed = static_cast<std::size_t>(uniqEnd - tmp.ptr());
 
   // Boolean node mask [nNodes, 1]: true at each surviving node index
+  // vecmem has no bool views, the mask is filled as bytes
   auto mask = Tensor<bool>::Create({nNodes, 1}, execCtx);
-  ACTS_CUDA_CHECK(cudaMemsetAsync(mask.data(), 0, mask.nbytes(), stream));
+  copy.memset(
+          vecmem::data::vector_view<unsigned char>(
+              mask.nbytes(), reinterpret_cast<unsigned char *>(mask.data())),
+          0)
+      ->ignore();
   const dim3 blockDim = 1024;
   const dim3 gridUsed = (nUsed + blockDim.x - 1) / blockDim.x;
-  buildNodeMaskKernel<<<gridUsed, blockDim, 0, stream>>>(tmp.data(), nUsed,
+  buildNodeMaskKernel<<<gridUsed, blockDim, 0, stream>>>(tmp.ptr(), nUsed,
                                                          mask.data());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   // Reverse map [nNodes, 1]: oldToNew[old] = new index after compaction
   auto oldToNew = Tensor<std::int64_t>::Create({nNodes, 1}, execCtx);
-  buildReverseMapKernel<<<gridUsed, blockDim, 0, stream>>>(tmp.data(), nUsed,
+  buildReverseMapKernel<<<gridUsed, blockDim, 0, stream>>>(tmp.ptr(), nUsed,
                                                            oldToNew.data());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
@@ -107,10 +119,9 @@ PipelineTensors cudaRemoveUnusedNodes(PipelineTensors &&tensors,
 
   // Copy surviving node indices to host to update spacePointIds
   std::vector<std::int64_t> hostUsedNodes(nUsed);
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(hostUsedNodes.data(), tmp.data(),
-                                  nUsed * sizeof(std::int64_t),
-                                  cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  copy(vecmem::data::vector_view<const std::int64_t>(nUsed, tmp.ptr()),
+       vecmem::get_data(hostUsedNodes), vecmem::copy::type::device_to_host)
+      ->wait();
 
   std::vector<int> remapped;
   remapped.reserve(nUsed);

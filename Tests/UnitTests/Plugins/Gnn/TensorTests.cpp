@@ -20,6 +20,7 @@ using namespace ActsPlugins;
 #include "ActsPlugins/Gnn/detail/async_device_memory_resource.hpp"
 
 #include <cuda_runtime_api.h>
+#include <vecmem/utils/cuda/async_copy.hpp>
 #include <vecmem/utils/cuda/stream_wrapper.hpp>
 #endif
 
@@ -27,8 +28,9 @@ const ExecutionContext execContextCpu{Device::Cpu(), {}};
 #ifdef ACTS_GNN_WITH_CUDA
 const vecmem::cuda::stream_wrapper cudaStream(cudaStreamLegacy);
 detail::async_device_memory_resource cudaMemoryResource(cudaStream);
+const vecmem::cuda::async_copy cudaCopy(cudaStream);
 const ExecutionContext execContextCuda{Device::Cuda(0), &cudaStream,
-                                       &cudaMemoryResource};
+                                       &cudaMemoryResource, &cudaCopy};
 #endif
 
 template <typename T>
