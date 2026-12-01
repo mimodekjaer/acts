@@ -9,6 +9,7 @@
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 
 #include "Acts/Seeding/GbtsGeometry.hpp"
+#include "Acts/SpacePointFormation/detail/StripSpacePointCalibrationImpl.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -48,14 +50,105 @@ inline std::array<float, 6> transportCovariance(const std::array<float, 6>& cov,
           cov[5]};
 }
 
+/// Put a strip node where a track of the given direction crosses its stereo
+/// pair. A pixel node and a direction that misses the strips are left as
+/// they are.
+/// @param nodeView View of the node positions and layers
+/// @param node The node
+/// @param direction Direction of the track at the node, if it has one
+/// @param maxStripLengthFraction How far along a strip a crossing may land,
+///        in strip half lengths
+/// @param position Position of the node, replaced by the crossing
+/// @return Whether the position was calibrated
+inline bool calibrateStripNode(
+    const Acts::Experimental::detail::GbtsNodeView& nodeView,
+    const Acts::Experimental::detail::GbtsNodeProxy& node,
+    const std::optional<std::array<float, 3>>& direction,
+    const float maxStripLengthFraction, std::array<float, 3>& position) {
+  const auto* strip = nodeView.strip(node.index());
+  if (strip == nullptr || !direction.has_value()) {
+    return false;
+  }
+  std::array<float, 3> calibrated{};
+  if (!Acts::detail::calibrateOuterStripSpacePoint(
+          *direction, *strip, calibrated, maxStripLengthFraction)) {
+    return false;
+  }
+  position = calibrated;
+  return true;
+}
+
+/// How well a calibrated strip node is known along its strip, as a fraction
+/// of the strip half length: sqrt(2) sigmaAcross from the two strips and the
+/// separation of the pair times the direction uncertainty, both over
+/// sin(stereo angle). Never worse than the strip itself, 1 / sqrt(3).
+/// @param strip Stereo pair of the node
+/// @param sigmaAcross Resolution across the strips
+/// @param sigmaPhi Uncertainty of the direction the node was calibrated along
+/// @return The fraction
+inline float calibratedStripFraction(
+    const Acts::OuterStripSpacePointCalibrationDetailsDerived& strip,
+    const float sigmaAcross, const float sigmaPhi) {
+  const std::array<float, 3>& halfStrip = strip.outerHalfVector;
+  const std::array<float, 3>& innerCrossOuterHalf =
+      strip.innerCrossOuterHalfVector;
+  const std::array<float, 3>& separationCrossOuterHalf =
+      strip.innerToOuterSeparationCrossOuterHalfVector;
+  const float halfLength2 = halfStrip[0] * halfStrip[0] +
+                            halfStrip[1] * halfStrip[1] +
+                            halfStrip[2] * halfStrip[2];
+  const float halfLength = std::sqrt(halfLength2);
+  const float sinStereo =
+      Acts::fastHypot(innerCrossOuterHalf[0], innerCrossOuterHalf[1],
+                      innerCrossOuterHalf[2]) /
+      halfLength2;
+  const float separation =
+      Acts::fastHypot(separationCrossOuterHalf[0], separationCrossOuterHalf[1],
+                      separationCrossOuterHalf[2]) /
+      halfLength;
+  const float sigmaAlong =
+      Acts::fastHypot(std::numbers::sqrt2_v<float> * sigmaAcross,
+                      separation * sigmaPhi) /
+      sinStereo;
+  return std::min(std::numbers::inv_sqrt3_v<float>, sigmaAlong / halfLength);
+}
+
 }  // namespace
 
 namespace Acts::Experimental::detail {
 
+GbtsStripCalibration::GbtsStripCalibration(const GbtsEdgeState& state,
+                                           const float bFieldInZ_,
+                                           const float maxStripLengthFraction_)
+    : edgeFrame(state.edgeFrame),
+      edgeFrameX(state.edgeFrameX),
+      sinPhi(std::sin(state.transverse[1])),
+      qOverPt(state.transverse[2]),
+      cotTheta(state.longitudinal[1]),
+      bFieldInZ(bFieldInZ_),
+      maxStripLengthFraction(maxStripLengthFraction_) {}
+
+std::optional<std::array<float, 3>> GbtsStripCalibration::direction(
+    const float x, const float y, const float field) const {
+  // on the circle sin(phi) grows linearly with edgeFrameX
+  const float sinPhiAt =
+      sinPhi +
+      qOverPt * field * (edgeFrame.transformToEdgeFrame(x, y)[0] - edgeFrameX);
+  if (std::abs(sinPhiAt) >= 1) {
+    return std::nullopt;
+  }
+  const float cosPhiAt = std::sqrt(1 - sinPhiAt * sinPhiAt);
+  const auto [directionX, directionY] =
+      edgeFrame.transformToGlobal(cosPhiAt, sinPhiAt);
+  // cot(theta) is taken outwards and the chain runs inwards
+  return std::array<float, 3>{directionX, directionY, -cotTheta};
+}
+
 void detail::GbtsEdgeState::initialize(
     const detail::GbtsEdge& edge, const detail::GbtsNodeView& nodeView,
     const std::array<float, 3>& initialTransverseVar,
-    const std::array<float, 2>& initialLongitudinalVar) {
+    const std::array<float, 2>& initialLongitudinalVar,
+    const GbtsStripCalibration* calibration) {
   score = 0;
 
   // the state starts at the outer node of the head edge; edgeFrameX points
@@ -63,24 +156,51 @@ void detail::GbtsEdgeState::initialize(
   const detail::GbtsNodeProxy innerNode = nodeView[edge.n1];
   const detail::GbtsNodeProxy outerNode = nodeView[edge.n2];
 
-  const float dx = innerNode.x() - outerNode.x();
-  const float dy = innerNode.y() - outerNode.y();
+  // in a second pass the strip nodes sit where the first fit crosses their
+  // stereo pair
+  std::array<float, 3> innerPosition = {innerNode.x(), innerNode.y(),
+                                        innerNode.z()};
+  std::array<float, 3> outerPosition = {outerNode.x(), outerNode.y(),
+                                        outerNode.z()};
+  float innerRadius = innerNode.r();
+  float outerRadius = outerNode.r();
+  if (calibration != nullptr) {
+    const auto calibrate = [&](const detail::GbtsNodeProxy& node,
+                               std::array<float, 3>& position,
+                               float& nodeRadius) {
+      if (calibrateStripNode(nodeView, node,
+                             calibration->direction(position[0], position[1],
+                                                    calibration->bFieldInZ),
+                             calibration->maxStripLengthFraction, position)) {
+        nodeRadius = fastHypot(position[0], position[1]);
+      }
+    };
+    calibrate(innerNode, innerPosition, innerRadius);
+    calibrate(outerNode, outerPosition, outerRadius);
+  }
+
+  const float dx = innerPosition[0] - outerPosition[0];
+  const float dy = innerPosition[1] - outerPosition[1];
   const float edgeLength = std::sqrt(dx * dx + dy * dy);
 
-  edgeFrame = {.cosAngle = dx / edgeLength, .sinAngle = dy / edgeLength};
+  // a second pass keeps the frame of the first, in which its fit is given
+  edgeFrame = calibration != nullptr
+                  ? calibration->edgeFrame
+                  : GbtsEdgeFrame{.cosAngle = dx / edgeLength,
+                                  .sinAngle = dy / edgeLength};
 
-  radius = outerNode.r();
+  radius = outerRadius;
   const auto [outerEdgeFrameX, outerEdgeFrameY] =
-      edgeFrame.transformToEdgeFrame(outerNode.x(), outerNode.y());
+      edgeFrame.transformToEdgeFrame(outerPosition[0], outerPosition[1]);
   edgeFrameX = outerEdgeFrameX;
   transverse[0] = outerEdgeFrameY;
   transverse[1] = 0;
   transverse[2] = 0;
 
   // cot(theta) over the chord of the edge, positive outwards
-  longitudinal[0] = outerNode.z();
-  longitudinal[1] = (innerNode.z() - outerNode.z()) /
-                    std::copysign(edgeLength, innerNode.r() - outerNode.r());
+  longitudinal[0] = outerPosition[2];
+  longitudinal[1] = (innerPosition[2] - outerPosition[2]) /
+                    std::copysign(edgeLength, innerRadius - outerRadius);
 
   transverseCov = {initialTransverseVar[0], 0, 0,
                    initialTransverseVar[1], 0, initialTransverseVar[2]};
@@ -111,11 +231,10 @@ GbtsTrackingFilter::GbtsTrackingFilter(
   }
 }
 
-bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
-                                const detail::GbtsEdge& edge,
-                                detail::GbtsEdgeState& state,
-                                const float bFieldInZ,
-                                const float maxInvPt) const {
+bool GbtsTrackingFilter::update(
+    const detail::GbtsNodeView& nodeView, const detail::GbtsEdge& edge,
+    detail::GbtsEdgeState& state, const float bFieldInZ, const float maxInvPt,
+    const detail::GbtsStripCalibration* calibration) const {
   // scattering at the outer node, prediction to the inner node, chi2 cuts and
   // score, Kalman update, then the q/pT and z0 cuts
   const detail::GbtsNodeProxy innerNode = nodeView[edge.n1];
@@ -140,14 +259,6 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   state.transverseCov[3] += scatteringVar;
   state.longitudinalCov[2] += scatteringVar * invSin2Theta;
 
-  const float nodeX = innerNode.x();
-  const float nodeY = innerNode.y();
-  const float radius = innerNode.r();
-  const auto [edgeFrameX, measuredY] =
-      state.edgeFrame.transformToEdgeFrame(nodeX, nodeY);
-  const float measuredZ = innerNode.z();
-  const float edgeFrameStep = edgeFrameX - state.edgeFrameX;
-
   // with a grid, the bending field averaged over the two nodes of the step
   float stepField = bFieldInZ;
   if (m_fieldGridNBinsR != 0) {
@@ -155,6 +266,24 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
                         bendingField(outerNode, state.longitudinal[1]));
   }
   const float stepCurvature = state.transverse[2] * stepField;
+
+  // in a second pass a strip node sits where the first fit crosses its stereo
+  // pair
+  std::array<float, 3> position = {innerNode.x(), innerNode.y(), innerNode.z()};
+  const bool calibrated =
+      calibration != nullptr &&
+      calibrateStripNode(
+          nodeView, innerNode,
+          calibration->direction(position[0], position[1], stepField),
+          calibration->maxStripLengthFraction, position);
+
+  const float nodeX = position[0];
+  const float nodeY = position[1];
+  const float radius = calibrated ? fastHypot(nodeX, nodeY) : innerNode.r();
+  const auto [edgeFrameX, measuredY] =
+      state.edgeFrame.transformToEdgeFrame(nodeX, nodeY);
+  const float measuredZ = position[2];
+  const float edgeFrameStep = edgeFrameX - state.edgeFrameX;
 
   // on the circle sin(phi) grows linearly with edgeFrameX; a track turning past
   // 90 degrees to the head edge before the end of the step is rejected
@@ -184,9 +313,13 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
                             .dPhidQOverPt = dPhidQOverPt});
 
   // z follows the transverse arc, 2 asin(chord k / 2) / k to second order,
-  // signed with the step in r
+  // signed with the step in r; in a second pass the calibrated strip nodes are
+  // not at the node positions, so the chord is that of the step itself
   const float chord =
-      fastHypot(innerNode.x() - outerNode.x(), innerNode.y() - outerNode.y());
+      calibration != nullptr
+          ? std::abs(edgeFrameStep) * std::sqrt(1 + tanMeanPhi * tanMeanPhi)
+          : fastHypot(innerNode.x() - outerNode.x(),
+                      innerNode.y() - outerNode.y());
   const float arc =
       chord * (1 + chord * chord * stepCurvature * stepCurvature * (1.f / 24));
   const float arcStep = std::copysign(arc, radius - state.radius);
@@ -210,16 +343,20 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   float sigmaY = m_cfg.sigmaX;
   float sigmaZ = m_cfg.sigmaY;
   if (const auto* strip = nodeView.strip(innerNode.index()); strip != nullptr) {
-    // along its outer strip the node is uniform over the strip length
-    constexpr float invSqrt3 = std::numbers::inv_sqrt3_v<float>;
+    // along its outer strip the node is uniform over the strip length, unless
+    // a second pass calibrated it
+    const float alongFraction =
+        calibrated ? calibratedStripFraction(*strip, m_cfg.sigmaXStrip,
+                                             m_cfg.stripCalibrationSigmaPhi)
+                   : std::numbers::inv_sqrt3_v<float>;
     const std::array<float, 3>& halfStrip = strip->outerHalfVector;
     const float halfStripEdgeFrameY =
         state.edgeFrame.transformToEdgeFrame(halfStrip[0], halfStrip[1])[1];
-    sigmaY = fastHypot(m_cfg.sigmaXStrip, halfStripEdgeFrameY * invSqrt3);
+    sigmaY = fastHypot(m_cfg.sigmaXStrip, halfStripEdgeFrameY * alongFraction);
     sigmaZ = (layerType == GbtsLayerType::Barrel
                   ? std::abs(halfStrip[2])
                   : fastHypot(halfStrip[0], halfStrip[1])) *
-             invSqrt3;
+             alongFraction;
   }
 
   // variance of the measured z as scaledVarZ / rCosPsi2, so that the update

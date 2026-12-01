@@ -266,6 +266,20 @@ circle and the @f$z@f$ versus arc length line. Of the complete paths from an
 edge, the one with the best score per space point wins, and a path that fails
 the filter is dropped.
 
+A strip space point that carries its stereo pair can be taken twice. Where a
+track crosses the pair depends on its direction in the bending plane, which the
+filter does not know before @f$q/p_T@f$ is measured, so the search above takes
+a strip node at its nominal position, with the strip length as its error along
+the strip. With `stripSecondPass` a second pass over the chain of a head edge
+puts every strip node where the circle of the first fit crosses its pair, with
+the error of that crossing (the resolution of the two strips and
+`stripCalibrationSigmaPhi` on the direction, over the stereo angle). `Refit`
+fits the chain of the first pass again and keeps its score, so the seeds are
+the same and only their fit changes; `Search` repeats the search from the head
+edge and takes its chain, score and fit. `dropFailedSecondPass` drops a chain
+the second pass cannot fit or does not find again, instead of keeping the
+result of the first pass. Pixel nodes are not touched.
+
 The result is a set of seed candidates. These are reduced in two passes:
 
 - **Clone removal.** Candidates are ranked by quality, and each space point is
@@ -330,6 +344,7 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 | `minSeedLevel` | @ref gbts-extraction | chain length a candidate must reach |
 | `postFitCurvatureFactor` | @ref gbts-extraction | tighter curvature bound on the fitted chain, as a factor on the fitted @f$q/p_T@f$ against the filter's minimum @f$p_T@f$; values below 1 does nothing |
 | `addTriplets`, `maxAbsEtaAddTriplets` | @ref gbts-extraction | allow shorter chains within an @f$\eta@f$ range |
+| `stripSecondPass`, `dropFailedSecondPass` | @ref gbts-extraction | second pass over a chain with its strip nodes where the first fit crosses their stereo pairs (off by default), and whether a chain failing it is dropped |
 | `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
 | `maxSeedSplitEta`, `maxInvRadDiff` | @ref gbts-extraction | seed splitting |
 | `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |
@@ -345,6 +360,7 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 | Option | Effect |
 | --- | --- |
 | `sigmaX`, `sigmaY` | measurement resolution in the bending plane and along @f$z@f$ |
+| `stripCalibrationSigmaPhi` | uncertainty of the direction along which the second pass places a strip node, entering its error along the strip |
 | `maxDChi2X`, `maxDChi2Y` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
 | `addHit`, `weightX`, `weightY` | the reward and the two @f$\chi^2@f$ weights in the branch score |
 | `radLen` | material per layer behind the multiple-scattering inflation, from the momentum of the state and the field, added before each extrapolation |

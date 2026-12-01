@@ -72,6 +72,31 @@ class GraphBasedTrackSeeder {
     float maxSeedSplitEta = 0.6;
     /// Max allowed curvature for seed self consistency check.
     float maxInvRadDiff = 0.7e-2 / UnitConstants::m;
+    /// What a second pass over the chain of a head edge does, for a node
+    /// storage with strip space points that carry their stereo pair.
+    ///
+    /// Where a track crosses a stereo pair depends on its direction in the
+    /// transverse plane, which the filter does not know before q/pT is
+    /// measured. The first pass therefore takes a strip node at its nominal
+    /// position, with the strip length as its error along the strip. A second
+    /// pass puts every strip node where the circle of the first fit crosses
+    /// its pair, with the error of the crossing.
+    enum class StripSecondPass {
+      /// No second pass.
+      None,
+      /// Fit the chain of the first pass again. The seeds and their scores
+      /// stay those of the first pass; the fit of a seed is the second one.
+      Refit,
+      /// Search again from the head edge, and take the chain, the score and
+      /// the fit of the second search.
+      Search,
+    };
+    /// Second pass over a chain with strip nodes.
+    StripSecondPass stripSecondPass = StripSecondPass::None;
+    /// Drop a chain that the second pass cannot fit (`Refit`: a step fails a
+    /// chi2 cut) or does not find again (`Search`), instead of keeping the
+    /// result of the first pass.
+    bool dropFailedSecondPass = false;
     /// Tighter |q/pT| cut on the fitted chain, as a factor on the filter's
     /// largest |q/pT|; values below 1 do nothing.
     float postFitCurvatureFactor = 0.0f;
@@ -218,13 +243,15 @@ class GraphBasedTrackSeeder {
   /// @param filter Tracking filter to be applied
   /// @param bFieldInZ Magnetic field along z
   /// @param maxInvPt Largest |q/pT| the filter keeps
+  /// @param stripTolerance How far along a strip a calibrated crossing may
+  ///        land, in strip half lengths, for `Config::stripSecondPass`
   /// @param withFits Whether the fit of the filter to each seed is kept
   void extractSeedsFromTheGraph(const GbtsNodeStorage& nodeStorage,
                                 const GbtsGraph& graph,
                                 std::vector<OutputSeedProperties>& vOutputSeeds,
                                 const GbtsTrackingFilter& filter,
                                 float bFieldInZ, float maxInvPt,
-                                bool withFits) const;
+                                float stripTolerance, bool withFits) const;
 
   /// A fitted path: the filter's state at its end, and its edges, the head
   /// edge first.
@@ -239,10 +266,14 @@ class GraphBasedTrackSeeder {
   /// @param filter Tracking filter fitting the paths
   /// @param bFieldInZ Magnetic field along z
   /// @param maxInvPt Largest |q/pT| the filter keeps
+  /// @param stripTolerance How far along a strip a calibrated crossing may
+  ///        land, in strip half lengths, for `Config::stripSecondPass`; unset
+  ///        without a second pass
   /// @return The fitted paths
   std::vector<FittedPath> extractBestPathPerEdge(
       const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
-      const GbtsTrackingFilter& filter, float bFieldInZ, float maxInvPt) const;
+      const GbtsTrackingFilter& filter, float bFieldInZ, float maxInvPt,
+      std::optional<float> stripTolerance) const;
 
   /// Estimate the inverse radius of the circle through three nodes.
   /// @param nodeView View of the node positions and layers

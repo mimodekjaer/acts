@@ -75,9 +75,13 @@ void addSeeding(py::module& mex) {
     using Config = Acts::Experimental::GraphBasedTrackSeeder::Config;
     auto c =
         py::class_<Config>(mex, "GraphBasedSeedingConfig").def(py::init<>());
+    py::enum_<Config::StripSecondPass>(c, "StripSecondPass")
+        .value("None_", Config::StripSecondPass::None)
+        .value("Refit", Config::StripSecondPass::Refit)
+        .value("Search", Config::StripSecondPass::Search);
     ACTS_PYTHON_STRUCT(c, nMaxPhiSlice, minSeedLevel, addTriplets,
-                       maxAbsEtaAddTriplets, maxSeedSplitEta,
-                       postFitCurvatureFactor);
+                       maxAbsEtaAddTriplets, maxSeedSplitEta, stripSecondPass,
+                       dropFailedSecondPass, postFitCurvatureFactor);
     patchKwargsConstructor(c);
   }
 

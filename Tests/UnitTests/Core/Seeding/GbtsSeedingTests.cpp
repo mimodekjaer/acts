@@ -404,11 +404,15 @@ struct SeederSetup {
 /// @param addTriplets accept a chain one edge short at low eta
 /// @param minSeedLevel chain length a seed needs
 /// @param filterConfig configuration of the tracking filter
+/// @param stripSecondPass second pass over a chain with strip nodes
 SeederSetup makeSeeder(
     const ToyDetector& detector, const bool calibrateStrips = true,
     const bool quiet = false, const bool pruneShortChains = false,
     const bool addTriplets = false, const std::uint8_t minSeedLevel = 3,
-    const Experimental::GbtsTrackingFilter::Config& filterConfig = {}) {
+    const Experimental::GbtsTrackingFilter::Config& filterConfig = {},
+    const Experimental::GraphBasedTrackSeeder::Config::StripSecondPass
+        stripSecondPass = Experimental::GraphBasedTrackSeeder::Config::
+            StripSecondPass::None) {
   auto geometry = makeGeometry(detector);
 
   const auto makeLogger = [quiet]() -> std::unique_ptr<const Logger> {
@@ -421,6 +425,9 @@ SeederSetup makeSeeder(
   config.useClusterWidthCuts = false;
   config.addTriplets = addTriplets;
   config.minSeedLevel = minSeedLevel;
+  config.stripSecondPass = stripSecondPass;
+  // every chain of the toy tracks can be fitted a second time
+  config.dropFailedSecondPass = true;
 
   Experimental::GbtsGraphBuilder::Config graphConfig;
   graphConfig.minPt = 1_GeV;
@@ -1108,6 +1115,65 @@ BOOST_AUTO_TEST_CASE(StripLayersNeedTheirPairResolved) {
   // unresolved, the walk loses every seed; resolved, it loses none
   BOOST_CHECK_EQUAL(seed(kWalk, false), 0u);
   BOOST_CHECK_EQUAL(seed(kWalk, true), tracks.size());
+}
+
+// The nominal position of a strip space point sits where a track from the
+// beam spot would cross its pair. The first pass of the filter fits those
+// positions, so its z is off by the walk; a second pass puts every strip node
+// where the first fit crosses the pair, and the fit lands on the track.
+BOOST_AUTO_TEST_CASE(StripSecondPassFitsTheCrossings) {
+  using StripSecondPass =
+      Experimental::GraphBasedTrackSeeder::Config::StripSecondPass;
+
+  const std::vector<Track> tracks = makeSparseTracks();
+  constexpr float kWalk = 3.f;
+
+  ToyDetector detector = barrelDetector();
+  for (LayerSpec& layer : detector.layers) {
+    layer.technology = GbtsLayerTechnology::Strip;
+  }
+  const SpacePointContainer spacePoints =
+      makeStripSpacePoints(detector, tracks, kWalk);
+  auto trackColumn = spacePoints.column<std::uint32_t>("trackId");
+
+  // largest distance in z between the fit of a seed and its track
+  const auto worstFit = [&](const StripSecondPass stripSecondPass) {
+    const SeederSetup setup =
+        makeSeeder(detector, true, false, false, false, 3, {}, stripSecondPass);
+
+    Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+    storage.extend(
+        spacePoints,
+        spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex"),
+        spacePoints.column<float>("clusterWidth"),
+        spacePoints.column<float>("localPositionY"));
+    storage.finalize();
+
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    std::vector<std::optional<Experimental::GbtsSeedFit>> fits;
+    setup.seeder.createSeeds(storage, setup.roi, setup.graphBuilder,
+                             setup.filter, setup.options, seeds, &fits);
+    BOOST_REQUIRE_EQUAL(seeds.size(), tracks.size());
+
+    double worst = 0;
+    for (std::size_t i = 0; i < seeds.size(); ++i) {
+      BOOST_REQUIRE(fits.at(i).has_value());
+      const auto seed = seeds.at(static_cast<SeedIndex>(i));
+      const Track& track = tracks.at(
+          spacePoints.at(seed.spacePointIndices()[0]).extra(trackColumn));
+      const Vector3& position = fits[i]->position;
+      // the toy tracks are straight lines from the origin
+      worst = std::max(
+          worst, std::abs(position.z() -
+                          std::hypot(position.x(), position.y()) * track.tau));
+    }
+    return worst;
+  };
+
+  BOOST_CHECK_CLOSE(worstFit(StripSecondPass::None), kWalk, 10.);
+  BOOST_CHECK_SMALL(worstFit(StripSecondPass::Refit), 0.05);
+  BOOST_CHECK_SMALL(worstFit(StripSecondPass::Search), 0.05);
 }
 
 BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {

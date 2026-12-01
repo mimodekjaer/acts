@@ -43,6 +43,13 @@ class GbtsTrackingFilter final {
     /// Across the strips; along them it follows from the node's strip.
     float sigmaXStrip = 0.03 * Acts::UnitConstants::mm;
 
+    /// Uncertainty of the direction in the transverse plane along which a
+    /// second pass calibrates a strip node (see
+    /// `GraphBasedTrackSeeder::Config::stripSecondPass`). It enters the
+    /// along-strip error of the calibrated node, next to the resolution of
+    /// the two strips.
+    float stripCalibrationSigmaPhi = 1e-3f;
+
     /// Measurement weight in x direction.
     float weightX = 0.5;
     /// Measurement weight in y direction.
@@ -116,10 +123,13 @@ class GbtsTrackingFilter final {
   /// @param state State at the outer node of the edge
   /// @param bFieldInZ Field along z, used without a field grid
   /// @param maxInvPt Largest |q/pT| kept
+  /// @param calibration Fit of the chain to calibrate the strip nodes along,
+  ///                    in a second pass over the chain
   /// @return False if the node is rejected
   bool update(const detail::GbtsNodeView& nodeView,
               const detail::GbtsEdge& edge, detail::GbtsEdgeState& state,
-              float bFieldInZ, float maxInvPt) const;
+              float bFieldInZ, float maxInvPt,
+              const detail::GbtsStripCalibration* calibration = nullptr) const;
 
   /// Get layer type from layer index
   /// @param layerIndex Layer index

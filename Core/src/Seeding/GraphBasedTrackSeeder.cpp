@@ -106,8 +106,9 @@ void GraphBasedTrackSeeder::createSeeds(
   // graph builder's
   const float maxInvPt =
       1 / (graphBuilder.config().minPt * filter.m_cfg.minPtFraction);
-  extractSeedsFromTheGraph(nodeStorage, graph, vOutputSeeds, filter,
-                           options.bFieldInZ, maxInvPt, outputFits != nullptr);
+  extractSeedsFromTheGraph(
+      nodeStorage, graph, vOutputSeeds, filter, options.bFieldInZ, maxInvPt,
+      graphBuilder.config().maxStripLengthFraction, outputFits != nullptr);
 
   ACTS_DEBUG("GBTS created " << vOutputSeeds.size() << " seeds");
   if (vOutputSeeds.empty()) {
@@ -129,8 +130,16 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     const GbtsNodeStorage& nodeStorage, const GbtsGraph& graph,
     std::vector<OutputSeedProperties>& vOutputSeeds,
     const GbtsTrackingFilter& filter, const float bFieldInZ,
-    const float maxInvPt, const bool withFits) const {
+    const float maxInvPt, const float stripTolerance,
+    const bool withFits) const {
   const detail::GbtsNodeView nodeView = nodeStorage.nodeView();
+
+  // a second pass has something to calibrate only with strip nodes
+  const std::optional<float> secondPassTolerance =
+      m_cfg.stripSecondPass != Config::StripSecondPass::None &&
+              nodeStorage.hasStrips()
+          ? std::optional<float>(stripTolerance)
+          : std::nullopt;
 
   std::vector<SeedCandidateProperties> vSeedCandidates;
 
@@ -139,8 +148,8 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
   std::uint32_t seedCounter = 0;
 
   // Turn the fitted path of every head edge into a seed candidate.
-  for (const auto& [rs, edges] :
-       extractBestPathPerEdge(nodeView, graph, filter, bFieldInZ, maxInvPt)) {
+  for (const auto& [rs, edges] : extractBestPathPerEdge(
+           nodeView, graph, filter, bFieldInZ, maxInvPt, secondPassTolerance)) {
     const detail::GbtsEdge& head = graph.edgeStorage[edges.front()];
     const float seedAbsEta = std::abs(-std::log(head.p[0]));
 
@@ -348,7 +357,7 @@ std::vector<GraphBasedTrackSeeder::FittedPath>
 GraphBasedTrackSeeder::extractBestPathPerEdge(
     const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
     const GbtsTrackingFilter& filter, const float bFieldInZ,
-    const float maxInvPt) const {
+    const float maxInvPt, const std::optional<float> stripTolerance) const {
   const std::vector<detail::GbtsEdge>& edgeStorage = graph.edgeStorage;
   const auto nEdges = static_cast<std::uint32_t>(edgeStorage.size());
   const auto maxLength = static_cast<std::uint32_t>(m_cfg.maxChainLength);
@@ -410,6 +419,8 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
   std::vector<std::uint32_t> bestPath;
   float bestQuality = 0;
   detail::GbtsEdgeState bestState;
+  // the fit a second pass calibrates the strip nodes along
+  const detail::GbtsStripCalibration* calibration = nullptr;
 
   const auto search = [&](const auto& self, const std::uint32_t e,
                           const detail::GbtsEdgeState& state) -> void {
@@ -453,7 +464,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
         }
         detail::GbtsEdgeState innerState = state;
         if (filter.update(nodeView, edgeStorage[inner], innerState, bFieldInZ,
-                          maxInvPt)) {
+                          maxInvPt, calibration)) {
           self(self, inner, innerState);
         }
       }
@@ -488,6 +499,50 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
     search(search, head, state);
     if (bestPath.empty()) {
       continue;
+    }
+
+    if (stripTolerance.has_value()) {
+      const detail::GbtsStripCalibration firstFit(bestState, bFieldInZ,
+                                                  *stripTolerance);
+      detail::GbtsEdgeState secondPassState;
+      secondPassState.initialize(headEdge, nodeView,
+                                 filter.m_cfg.initialVarianceX,
+                                 filter.m_cfg.initialVarianceY, &firstFit);
+      bool fitted = filter.update(nodeView, headEdge, secondPassState,
+                                  bFieldInZ, maxInvPt, &firstFit);
+
+      if (m_cfg.stripSecondPass == Config::StripSecondPass::Refit) {
+        for (std::size_t pathIndex = 1; fitted && pathIndex < bestPath.size();
+             ++pathIndex) {
+          fitted =
+              filter.update(nodeView, edgeStorage[bestPath[pathIndex]],
+                            secondPassState, bFieldInZ, maxInvPt, &firstFit);
+        }
+        if (fitted) {
+          // the score of the first pass keeps the seed selection as it is
+          secondPassState.score = bestState.score;
+          bestState = secondPassState;
+        }
+      } else {
+        const detail::GbtsEdgeState firstPassState = bestState;
+        const std::vector<std::uint32_t> firstPassPath = bestPath;
+        bestQuality = std::numeric_limits<float>::max();
+        bestPath.clear();
+        if (fitted) {
+          calibration = &firstFit;
+          search(search, head, secondPassState);
+          calibration = nullptr;
+        }
+        fitted = !bestPath.empty();
+        if (!fitted) {
+          bestState = firstPassState;
+          bestPath = firstPassPath;
+        }
+      }
+
+      if (!fitted && m_cfg.dropFailedSecondPass) {
+        continue;
+      }
     }
 
     candidates.emplace_back(bestState, bestPath);
