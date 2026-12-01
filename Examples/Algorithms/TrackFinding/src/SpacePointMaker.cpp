@@ -92,12 +92,24 @@ Acts::StripSpacePointBuilder::StripEnds getStripEnds(
         "SpacePointMaker: Encountered non-strip measurement");
   }
 
-  const double negEnd = boundingBox.get(Acts::RectangleBounds::eMinY);
-  const double posEnd = boundingBox.get(Acts::RectangleBounds::eMaxY);
-  const double loc0 = measurement.fullParameters()[Acts::eBoundLoc0];
+  // a strip that measures loc1 runs along local x
+  const bool isAlongLocalX = subspace[0] == Acts::eBoundLoc1;
+  const double negEnd =
+      boundingBox.get(isAlongLocalX ? Acts::RectangleBounds::eMinX
+                                    : Acts::RectangleBounds::eMinY);
+  const double posEnd =
+      boundingBox.get(isAlongLocalX ? Acts::RectangleBounds::eMaxX
+                                    : Acts::RectangleBounds::eMaxY);
+  const double measuredCoordinate =
+      measurement.fullParameters()[isAlongLocalX ? Acts::eBoundLoc1
+                                                 : Acts::eBoundLoc0];
 
-  const Acts::Vector2 localTop = {loc0, posEnd};
-  const Acts::Vector2 localBottom = {loc0, negEnd};
+  const Acts::Vector2 localTop =
+      isAlongLocalX ? Acts::Vector2{posEnd, measuredCoordinate}
+                    : Acts::Vector2{measuredCoordinate, posEnd};
+  const Acts::Vector2 localBottom =
+      isAlongLocalX ? Acts::Vector2{negEnd, measuredCoordinate}
+                    : Acts::Vector2{measuredCoordinate, negEnd};
 
   const Acts::Vector3 globalTop =
       surface.localToGlobal(gctx, localTop, Acts::Vector3::Zero());
@@ -355,13 +367,19 @@ ProcessCode SpacePointMaker::execute(const AlgorithmContext& ctx) const {
         const ConstVariableBoundMeasurementProxy measurement1 =
             measurements.getMeasurement(sourceLink1.index());
 
-        if (!measurement1.contains(Acts::eBoundLoc0)) {
+        if (!measurement1.contains(Acts::eBoundLoc0) &&
+            !measurement1.contains(Acts::eBoundLoc1)) {
           ACTS_WARNING("Encountered non-strip measurement");
           continue;
         }
 
         Acts::Vector2 local1 = measurement1.fullParameters().head<2>();
-        local1[1] = surface1.center(ctx.recoGeoContext)[1];
+        if (measurement1.contains(Acts::eBoundLoc0)) {
+          local1[1] = surface1.center(ctx.recoGeoContext)[1];
+        } else {
+          // a strip along local x, taken at its centre
+          local1[0] = 0;
+        }
         const Acts::Vector3 global1 = surface1.localToGlobal(
             ctx.recoGeoContext, local1, Acts::Vector3::Zero());
 
@@ -374,13 +392,19 @@ ProcessCode SpacePointMaker::execute(const AlgorithmContext& ctx) const {
           const ConstVariableBoundMeasurementProxy measurement2 =
               measurements.getMeasurement(sourceLink2.index());
 
-          if (!measurement2.contains(Acts::eBoundLoc0)) {
+          if (!measurement2.contains(Acts::eBoundLoc0) &&
+              !measurement2.contains(Acts::eBoundLoc1)) {
             ACTS_WARNING("Encountered non-strip measurement");
             continue;
           }
 
           Acts::Vector2 local2 = measurement2.fullParameters().head<2>();
-          local2[1] = surface2.center(ctx.recoGeoContext)[1];
+          if (measurement2.contains(Acts::eBoundLoc0)) {
+            local2[1] = surface2.center(ctx.recoGeoContext)[1];
+          } else {
+            // a strip along local x, taken at its centre
+            local2[0] = 0;
+          }
           const Acts::Vector3 global2 = surface1.localToGlobal(
               ctx.recoGeoContext, local2, Acts::Vector3::Zero());
 
