@@ -146,6 +146,11 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
 
   std::uint32_t nUnmapped = 0;
 
+  // strip space points carry their stereo pair, which the strip calibration
+  // of the graph and the strip second pass of the seeder need
+  const bool hasStripPairs =
+      spacePoints.hasColumns(Acts::SpacePointColumns::StripCalibrationDetails);
+
   for (const auto &spacePoint : spacePoints) {
     const std::optional<Acts::Experimental::GbtsLayerIndex> layerIndex =
         gbtsLayerIndex(spacePoint);
@@ -156,8 +161,11 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
 
     // Cluster width and local position are not available in the examples
     // framework, so the cluster width cuts stay switched off.
-    nodeStorage.insert(spacePoint.index(), spacePoint.x(), spacePoint.y(),
-                       spacePoint.z(), *layerIndex);
+    nodeStorage.insert(
+        spacePoint.index(), spacePoint.x(), spacePoint.y(), spacePoint.z(),
+        Acts::fastHypot(spacePoint.x(), spacePoint.y()),
+        std::atan2(spacePoint.y(), spacePoint.x()), *layerIndex, 0.f, 0.f,
+        hasStripPairs ? &spacePoint.outerStripCalibrationDetails() : nullptr);
   }
 
   nodeStorage.finalize();
