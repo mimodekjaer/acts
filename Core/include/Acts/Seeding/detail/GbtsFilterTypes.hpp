@@ -53,10 +53,16 @@ struct GbtsEdgeState final {
   /// @param initialLongitudinalVar Variance of (z, cot(theta))
   /// @param calibration Fit of the chain to calibrate the strip nodes along,
   ///                    in a second pass over the chain
+  /// @param calibrateStrips Without a second pass, calibrate the strip ends
+  ///                        of the head edge along the edge's direction
+  /// @param maxStripLengthFraction How far along a strip such a crossing may
+  ///                               land, in strip half lengths
   void initialize(const GbtsEdge& edge, const GbtsNodeView& nodeView,
                   const std::array<float, 3>& initialTransverseVar,
                   const std::array<float, 2>& initialLongitudinalVar,
-                  const GbtsStripCalibration* calibration = nullptr);
+                  const GbtsStripCalibration* calibration = nullptr,
+                  bool calibrateStrips = false,
+                  float maxStripLengthFraction = 1.1f);
 
   /// Score of the chain so far
   float score{};

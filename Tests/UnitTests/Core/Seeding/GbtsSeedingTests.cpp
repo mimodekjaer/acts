@@ -1136,10 +1136,12 @@ BOOST_AUTO_TEST_CASE(StripSecondPassFitsTheCrossings) {
       makeStripSpacePoints(detector, tracks, kWalk);
   auto trackColumn = spacePoints.column<std::uint32_t>("trackId");
 
+  Experimental::GbtsTrackingFilter::Config filterConfig;
+
   // largest distance in z between the fit of a seed and its track
   const auto worstFit = [&](const StripSecondPass stripSecondPass) {
-    const SeederSetup setup =
-        makeSeeder(detector, true, false, false, false, 3, {}, stripSecondPass);
+    const SeederSetup setup = makeSeeder(detector, true, false, false, false, 3,
+                                         filterConfig, stripSecondPass);
 
     Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
     storage.extend(
@@ -1174,6 +1176,13 @@ BOOST_AUTO_TEST_CASE(StripSecondPassFitsTheCrossings) {
   BOOST_CHECK_CLOSE(worstFit(StripSecondPass::None), kWalk, 10.);
   BOOST_CHECK_SMALL(worstFit(StripSecondPass::Refit), 0.05);
   BOOST_CHECK_SMALL(worstFit(StripSecondPass::Search), 0.05);
+
+  // calibrated while searching, with either error along the strip
+  filterConfig.calibrateStrips = true;
+  BOOST_CHECK_SMALL(worstFit(StripSecondPass::None), 0.05);
+  filterConfig.stripCalibrationErrorFromFit = true;
+  BOOST_CHECK_SMALL(worstFit(StripSecondPass::None), 0.05);
+  BOOST_CHECK_SMALL(worstFit(StripSecondPass::Refit), 0.05);
 }
 
 BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {

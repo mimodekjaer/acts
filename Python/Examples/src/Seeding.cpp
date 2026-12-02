@@ -7,6 +7,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Acts/Seeding/GbtsGraphBuilder.hpp"
+#include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 #include "ActsExamples/TrackFinding/AdaptiveHoughTransformSeeder.hpp"
 #include "ActsExamples/TrackFinding/GraphBasedSeedingAlgorithm.hpp"
@@ -86,6 +87,18 @@ void addSeeding(py::module& mex) {
   }
 
   {
+    using Config = Acts::Experimental::GbtsTrackingFilter::Config;
+    auto c =
+        py::class_<Config>(mex, "GbtsTrackingFilterConfig").def(py::init<>());
+    ACTS_PYTHON_STRUCT(c, radLen, sigmaX, sigmaY, sigmaXStrip,
+                       stripCalibrationSigmaPhi, calibrateStrips,
+                       maxStripLengthFraction, stripCalibrationErrorFromFit,
+                       weightX, weightY, maxDChi2X, maxDChi2Y, addHit,
+                       minPtFraction, initialVarianceX, initialVarianceY);
+    patchKwargsConstructor(c);
+  }
+
+  {
     using Config = Acts::Experimental::GbtsGraphBuilder::Config;
     auto c =
         py::class_<Config>(mex, "GbtsGraphBuilderConfig").def(py::init<>());
@@ -99,8 +112,8 @@ void addSeeding(py::module& mex) {
 
   ACTS_PYTHON_DECLARE_ALGORITHM(
       GraphBasedSeedingAlgorithm, mex, "GraphBasedSeedingAlgorithm",
-      inputSpacePoints, outputSeeds, seedFinderConfig, graphConfig,
-      useStripConnections, useAdaptiveCuts, layerMappingFile,
+      inputSpacePoints, outputSeeds, seedFinderConfig, trackingFilterConfig,
+      graphConfig, useStripConnections, useAdaptiveCuts, layerMappingFile,
       connectorInputFile, lutInputFile, collisionRegionMin, collisionRegionMax,
       trackingGeometry, fillModuleCsv, inputClusters, bFieldInZ, useLayerTilt,
       magneticField, outputFreeParameters, fieldGridMaxR, fieldGridMaxZ,

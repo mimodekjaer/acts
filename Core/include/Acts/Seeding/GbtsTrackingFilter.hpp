@@ -50,6 +50,18 @@ class GbtsTrackingFilter final {
     /// the two strips.
     float stripCalibrationSigmaPhi = 1e-3f;
 
+    /// Calibrate the strip nodes of a chain while it is searched: a strip
+    /// node is placed where the direction of the fit so far crosses its
+    /// stereo pair, the head edge's ends along the edge's own direction.
+    bool calibrateStrips = false;
+    /// How far along a strip a crossing calibrated while searching may land,
+    /// in strip half lengths.
+    float maxStripLengthFraction = 1.1f;
+    /// With `calibrateStrips`, the along-strip error of a calibrated node
+    /// follows from the direction uncertainty of the fit at the node, as in a
+    /// second pass; otherwise it stays that of the uncalibrated strip.
+    bool stripCalibrationErrorFromFit = false;
+
     /// Measurement weight in x direction.
     float weightX = 0.5;
     /// Measurement weight in y direction.

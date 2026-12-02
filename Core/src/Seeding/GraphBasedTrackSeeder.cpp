@@ -489,7 +489,9 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
 
     detail::GbtsEdgeState state;
     state.initialize(headEdge, nodeView, filter.m_cfg.initialVarianceX,
-                     filter.m_cfg.initialVarianceY);
+                     filter.m_cfg.initialVarianceY, nullptr,
+                     filter.m_cfg.calibrateStrips,
+                     filter.m_cfg.maxStripLengthFraction);
     if (!filter.update(nodeView, headEdge, state, bFieldInZ, maxInvPt)) {
       continue;
     }

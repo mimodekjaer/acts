@@ -148,7 +148,8 @@ void detail::GbtsEdgeState::initialize(
     const detail::GbtsEdge& edge, const detail::GbtsNodeView& nodeView,
     const std::array<float, 3>& initialTransverseVar,
     const std::array<float, 2>& initialLongitudinalVar,
-    const GbtsStripCalibration* calibration) {
+    const GbtsStripCalibration* calibration, const bool calibrateStrips,
+    const float maxStripLengthFraction) {
   score = 0;
 
   // the state starts at the outer node of the head edge; edgeFrameX points
@@ -177,6 +178,29 @@ void detail::GbtsEdgeState::initialize(
     };
     calibrate(innerNode, innerPosition, innerRadius);
     calibrate(outerNode, outerPosition, outerRadius);
+  } else if (calibrateStrips) {
+    // the chord turned by the azimuth difference of its ends gives the
+    // direction at each end, as in the graph builder
+    const float cross =
+        innerNode.x() * outerNode.y() - innerNode.y() * outerNode.x();
+    const float dot =
+        innerNode.x() * outerNode.x() + innerNode.y() * outerNode.y();
+    const float turn = std::atan2(cross, dot);
+    const float chordX = outerNode.x() - innerNode.x();
+    const float chordY = outerNode.y() - innerNode.y();
+    const float chordZ = outerNode.z() - innerNode.z();
+    if (calibrateStripNode(nodeView, innerNode,
+                           std::array<float, 3>{chordX + chordY * turn,
+                                                chordY - chordX * turn, chordZ},
+                           maxStripLengthFraction, innerPosition)) {
+      innerRadius = fastHypot(innerPosition[0], innerPosition[1]);
+    }
+    if (calibrateStripNode(nodeView, outerNode,
+                           std::array<float, 3>{chordX - chordY * turn,
+                                                chordY + chordX * turn, chordZ},
+                           maxStripLengthFraction, outerPosition)) {
+      outerRadius = fastHypot(outerPosition[0], outerPosition[1]);
+    }
   }
 
   const float dx = innerPosition[0] - outerPosition[0];
@@ -276,10 +300,23 @@ bool GbtsTrackingFilter::update(
           nodeView, innerNode,
           calibration->direction(position[0], position[1], stepField),
           calibration->maxStripLengthFraction, position);
+  // while searching, a strip node sits where the fit so far crosses its pair
+  bool calibratedWhileSearching = false;
+  if (calibration == nullptr && m_cfg.calibrateStrips &&
+      nodeView.strip(innerNode.index()) != nullptr) {
+    const detail::GbtsStripCalibration fitSoFar(state, stepField,
+                                                m_cfg.maxStripLengthFraction);
+    calibratedWhileSearching = calibrateStripNode(
+        nodeView, innerNode,
+        fitSoFar.direction(position[0], position[1], stepField),
+        m_cfg.maxStripLengthFraction, position);
+  }
 
   const float nodeX = position[0];
   const float nodeY = position[1];
-  const float radius = calibrated ? fastHypot(nodeX, nodeY) : innerNode.r();
+  const float radius = calibrated || calibratedWhileSearching
+                           ? fastHypot(nodeX, nodeY)
+                           : innerNode.r();
   const auto [edgeFrameX, measuredY] =
       state.edgeFrame.transformToEdgeFrame(nodeX, nodeY);
   const float measuredZ = position[2];
@@ -313,10 +350,10 @@ bool GbtsTrackingFilter::update(
                             .dPhidQOverPt = dPhidQOverPt});
 
   // z follows the transverse arc, 2 asin(chord k / 2) / k to second order,
-  // signed with the step in r; in a second pass the calibrated strip nodes are
-  // not at the node positions, so the chord is that of the step itself
+  // signed with the step in r; calibrated strip nodes are not at the node
+  // positions, so the chord is that of the step itself
   const float chord =
-      calibration != nullptr
+      calibration != nullptr || calibratedWhileSearching
           ? std::abs(edgeFrameStep) * std::sqrt(1 + tanMeanPhi * tanMeanPhi)
           : fastHypot(innerNode.x() - outerNode.x(),
                       innerNode.y() - outerNode.y());
@@ -344,11 +381,15 @@ bool GbtsTrackingFilter::update(
   float sigmaZ = m_cfg.sigmaY;
   if (const auto* strip = nodeView.strip(innerNode.index()); strip != nullptr) {
     // along its outer strip the node is uniform over the strip length, unless
-    // a second pass calibrated it
-    const float alongFraction =
-        calibrated ? calibratedStripFraction(*strip, m_cfg.sigmaXStrip,
-                                             m_cfg.stripCalibrationSigmaPhi)
-                   : std::numbers::inv_sqrt3_v<float>;
+    // it was calibrated along a direction of known uncertainty
+    float alongFraction = std::numbers::inv_sqrt3_v<float>;
+    if (calibrated) {
+      alongFraction = calibratedStripFraction(*strip, m_cfg.sigmaXStrip,
+                                              m_cfg.stripCalibrationSigmaPhi);
+    } else if (calibratedWhileSearching && m_cfg.stripCalibrationErrorFromFit) {
+      alongFraction = calibratedStripFraction(
+          *strip, m_cfg.sigmaXStrip, std::sqrt(predictedTransverseCov[3]));
+    }
     const std::array<float, 3>& halfStrip = strip->outerHalfVector;
     const float halfStripEdgeFrameY =
         state.edgeFrame.transformToEdgeFrame(halfStrip[0], halfStrip[1])[1];

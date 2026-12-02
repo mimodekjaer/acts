@@ -280,6 +280,14 @@ edge and takes its chain, score and fit. `dropFailedSecondPass` drops a chain
 the second pass cannot fit or does not find again, instead of keeping the
 result of the first pass. Pixel nodes are not touched.
 
+With `GbtsTrackingFilter::Config::calibrateStrips` the strip nodes are instead
+calibrated while the chain is searched: the head edge's ends along the edge's
+own direction, every further strip node along the direction of the fit so far.
+Its error along the strip stays that of the uncalibrated strip, or, with
+`stripCalibrationErrorFromFit`, follows from the direction uncertainty of the
+fit at the node. Both calibrations can be combined; the second pass then
+calibrates the chain again along the full first fit.
+
 The result is a set of seed candidates. These are reduced in two passes:
 
 - **Clone removal.** Candidates are ranked by quality, and each space point is
@@ -361,6 +369,8 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 | --- | --- |
 | `sigmaX`, `sigmaY` | measurement resolution in the bending plane and along @f$z@f$ |
 | `stripCalibrationSigmaPhi` | uncertainty of the direction along which the second pass places a strip node, entering its error along the strip |
+| `calibrateStrips`, `maxStripLengthFraction` | calibrate the strip nodes while a chain is searched (off by default), and how far along a strip, in half lengths, the crossing may land |
+| `stripCalibrationErrorFromFit` | with `calibrateStrips`, the error along the strip of a calibrated node from the fit's direction uncertainty instead of the strip length |
 | `maxDChi2X`, `maxDChi2Y` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
 | `addHit`, `weightX`, `weightY` | the reward and the two @f$\chi^2@f$ weights in the branch score |
 | `radLen` | material per layer behind the multiple-scattering inflation, from the momentum of the state and the field, added before each extrapolation |
