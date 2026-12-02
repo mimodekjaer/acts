@@ -66,7 +66,8 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
       [&](Acts::Experimental::GbtsExperimentLayerId id) {
         const auto technology = layerTechnology.find(id);
         return technology != layerTechnology.end() &&
-               technology->second == seededTechnology;
+               (m_cfg.usePixelAndStripConnections ||
+                technology->second == seededTechnology);
       };
   std::erase_if(connections,
                 [&](const Acts::Experimental::GbtsLayerConnection &connection) {
@@ -432,6 +433,8 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("collisionRegionMin: " << m_cfg.collisionRegionMin);
   ACTS_DEBUG("collisionRegionMax: " << m_cfg.collisionRegionMax);
   ACTS_DEBUG("useStripConnections: " << m_cfg.useStripConnections);
+  ACTS_DEBUG(
+      "usePixelAndStripConnections: " << m_cfg.usePixelAndStripConnections);
   ACTS_DEBUG("===== GraphBasedTrackSeeder =====");
   const auto &cfg1 = m_cfg.seedFinderConfig;
   ACTS_DEBUG("nMaxPhiSlice: " << cfg1.nMaxPhiSlice);

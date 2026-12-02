@@ -360,7 +360,9 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 
 `useStripConnections`, which takes the strip layer connections from the
 connector file instead of the pixel ones, is read where the file is loaded and
-so sits on `GraphBasedSeedingAlgorithm::Config` itself.
+so sits on `GraphBasedSeedingAlgorithm::Config` itself. So does
+`usePixelAndStripConnections`, which keeps the pixel and the strip layer
+connections and those between them, for seeding from both in one graph.
 
 @ref Acts::Experimental::GbtsTrackingFilter "GbtsTrackingFilter::Config"
 separately controls the chain-following filter of @ref gbts-extraction "seed extraction":

@@ -78,6 +78,9 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
 
     /// keeps or disregards strip layers during parsing
     bool useStripConnections = false;
+    /// keep the connections of pixel and strip layers, and between them, for
+    /// seeding from both in one graph; overrides `useStripConnections`
+    bool usePixelAndStripConnections = false;
 
     /// contains all the options used to steer the algorithm
     /// includes both user options available to change in the python script and

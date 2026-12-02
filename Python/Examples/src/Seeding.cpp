@@ -113,11 +113,11 @@ void addSeeding(py::module& mex) {
   ACTS_PYTHON_DECLARE_ALGORITHM(
       GraphBasedSeedingAlgorithm, mex, "GraphBasedSeedingAlgorithm",
       inputSpacePoints, outputSeeds, seedFinderConfig, trackingFilterConfig,
-      graphConfig, useStripConnections, useAdaptiveCuts, layerMappingFile,
-      connectorInputFile, lutInputFile, collisionRegionMin, collisionRegionMax,
-      trackingGeometry, fillModuleCsv, inputClusters, bFieldInZ, useLayerTilt,
-      magneticField, outputFreeParameters, fieldGridMaxR, fieldGridMaxZ,
-      fieldGridNPhi);
+      graphConfig, useStripConnections, usePixelAndStripConnections,
+      useAdaptiveCuts, layerMappingFile, connectorInputFile, lutInputFile,
+      collisionRegionMin, collisionRegionMax, trackingGeometry, fillModuleCsv,
+      inputClusters, bFieldInZ, useLayerTilt, magneticField,
+      outputFreeParameters, fieldGridMaxR, fieldGridMaxZ, fieldGridNPhi);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(
       HoughTransformSeeder, mex, "HoughTransformSeeder", inputSpacePoints,
