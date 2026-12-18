@@ -10,7 +10,6 @@
 
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
-#include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsLayerDescriptions.hpp"
 #include "Acts/Surfaces/Surface.hpp"
@@ -25,16 +24,7 @@
 
 namespace ActsExamples {
 
-namespace {
-
 using namespace Acts::Experimental;
-
-/// traccc layer type of a GBTS layer: 0 for barrel, 1 for endcap
-char tracccLayerType(GbtsLayerType type) {
-  return type == GbtsLayerType::Barrel ? 0 : 1;
-}
-
-}  // namespace
 
 TracccDeviceGbtsSeedingAlg::TracccDeviceGbtsSeedingAlg(
     const Config& cfg, std::unique_ptr<const Acts::Logger> logger)
@@ -100,61 +90,27 @@ traccc::gbts_seedfinder_config TracccDeviceGbtsSeedingAlg::makeGbtsConfig()
         "of this geometry?");
   }
 
-  // The ACTS GBTS geometry provides the eta binning of the layers and the eta
-  // bin pairs, traccc bins the spacepoints with the same eta formula
-  const GbtsZ0Range z0Range{
-      .min = static_cast<float>(m_cfg.collisionRegionMin),
-      .max = static_cast<float>(m_cfg.collisionRegionMax)};
-  const GbtsGeometry geometry(layerDescriptions, connections, etaBinWidth,
-                              z0Range, logger());
-
-  traccc::device::gbts_layerInfo layerInfo;
-  layerInfo.reserve(static_cast<unsigned int>(geometry.numLayers()));
-  for (std::size_t i = 0; i < geometry.numLayers(); ++i) {
-    const auto idx = static_cast<GbtsLayerIndex>(i);
-    const GbtsLayerDescription& layer = geometry.layerDescription(idx);
-    const GbtsLayerBinning& binning = geometry.layerBinning(idx);
-    layerInfo.addLayer(tracccLayerType(layer.type), binning.firstBin,
-                       binning.numBins, binning.minEta, binning.etaBinWidth);
-  }
-
-  // traccc takes the bin pairs as (inner bin, outer bins)
-  std::vector<std::pair<unsigned int, std::vector<unsigned int>>> binTables;
-  for (const GbtsBinGroup& group : geometry.binGroups()) {
-    std::vector<unsigned int> outerBins;
-    outerBins.reserve(group.links.size());
-    for (const GbtsBinLink& link : group.links) {
-      outerBins.push_back(link.bin);
-    }
-    binTables.emplace_back(group.bin, std::move(outerBins));
-  }
-
-  // detray identifier of every sensitive surface of a GBTS layer, with the
-  // index of its layer
-  std::vector<std::pair<std::uint64_t, std::int16_t>> geoIdBinning;
+  // detray identifier of every sensitive surface of a GBTS pixel layer, with
+  // the id of its layer
+  std::vector<std::pair<std::uint64_t, GbtsExperimentLayerId>> detrayLayers;
   std::size_t nUnmapped = 0;
   detector.trackingGeometry().visitSurfaces([&](const Acts::Surface* surface) {
     const Acts::GeometryIdentifier geoId = surface->geometryId();
     const auto layer = layerMap.find(geoId);
-    if (layer == layerMap.end()) {
+    if (layer == layerMap.end() || !isPixel(layer->layerId)) {
       return;
-    }
-    const auto layerIndex = geometry.layerIndex(layer->layerId);
-    if (!layerIndex.has_value()) {
-      return;  // not a pixel layer, ignore
     }
     const auto detrayId = detector.surfaceIds().toDetray(geoId);
     if (!detrayId.has_value()) {
       ++nUnmapped;
       return;
     }
-    geoIdBinning.emplace_back(detrayId->value(),
-                              static_cast<std::int16_t>(*layerIndex));
+    detrayLayers.emplace_back(detrayId->value(), layer->layerId);
   });
   if (nUnmapped > 0) {
     ACTS_WARNING(nUnmapped << " GBTS surfaces have no detray surface");
   }
-  if (geoIdBinning.empty()) {
+  if (detrayLayers.empty()) {
     throw std::invalid_argument(
         "TracccDeviceGbtsSeedingAlg: no detray surface on a GBTS layer");
   }
@@ -175,13 +131,14 @@ traccc::gbts_seedfinder_config TracccDeviceGbtsSeedingAlg::makeGbtsConfig()
   edges.cut_zMinU = edges.min_z0 - edges.maxOuterRadius * edges.tau_roi;
   edges.cut_zMaxU = edges.max_z0 + edges.maxOuterRadius * edges.tau_roi;
 
-  ACTS_INFO("GBTS: " << geometry.numLayers() << " pixel layers, "
-                     << geometry.numBins() << " eta bins, " << binTables.size()
-                     << " inner bins with connections, " << geoIdBinning.size()
-                     << " surfaces");
+  ACTS_INFO("GBTS: " << layerDescriptions.size() << " pixel layers, "
+                     << connections.size() << " connections, "
+                     << detrayLayers.size() << " surfaces");
 
-  if (!config.setLinkingScheme(
-          binTables, layerInfo, geoIdBinning,
+  // the per-link minimum seed level, field and material reach the GPU only
+  // through the ACTS GBTS geometry that setGbtsGeometry builds
+  if (!config.setGbtsGeometry(
+          layerDescriptions, connections, etaBinWidth, detrayLayers,
           static_cast<float>(m_cfg.minPt / Acts::UnitConstants::MeV),
           logger().clone("TracccGbtsConfig"))) {
     throw std::runtime_error(
