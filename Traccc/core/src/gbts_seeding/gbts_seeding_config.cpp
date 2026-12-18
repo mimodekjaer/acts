@@ -107,11 +107,9 @@ bool gbts_seedfinder_config::setLinkingScheme(
   for (std::pair<std::int16_t, unsigned int> vLpair :
        volumeToLayerMap_unordered)
     volumeToLayerMap[vLpair.second] = vLpair.first;
-  // scale cuts
+  // scale cuts; the phi window offsets are not scaled, as on the CPU
   float ptScale = 900.0f / minPt;
-  gbts_dphi_window_params.min_delta_phi *= ptScale;
   gbts_dphi_window_params.dphi_coeff *= ptScale;
-  gbts_dphi_window_params.min_delta_phi_low_dr *= ptScale;
   gbts_dphi_window_params.dphi_coeff_low_dr *= ptScale;
   gbts_make_graph_edges_params.max_Kappa_low_tau *= ptScale;
   gbts_make_graph_edges_params.max_Kappa_high_tau *= ptScale;

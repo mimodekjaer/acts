@@ -111,9 +111,9 @@ struct gbts_make_graph_edges_params {
   float minDeltaRadius = 2.0f;
   // z estimate at the beamline: z0 = z1 - r1*tau.
   // required min_z0 <= z0 <= max_z0.
-  // +/-160 mm = chosen luminous-region.
-  float min_z0 = -160.0f;
-  float max_z0 = 160.0f;
+  // +/-200 mm = chosen luminous-region, the default of the CPU GbtsZ0Range.
+  float min_z0 = -200.0f;
+  float max_z0 = 200.0f;
   // Outer radius (mm) to which the edge is extrapolated for the ROI z cut.
   // Geometry input (~ outer pixel radius).
   float maxOuterRadius = 350.0f;
@@ -127,7 +127,7 @@ struct gbts_make_graph_edges_params {
   //   = 0.299792458*2/(2*0.9) m^-1 = 0.333 m^-1 = 3.33e-4 mm^-1 (2 T, 0.9
   //   GeV).
   float max_Kappa_low_tau = 3.75e-4f;
-  float max_Kappa_high_tau = 4.35e-4f;
+  float max_Kappa_high_tau = 4.75e-4f;
   float max_Kappa_change_tau = 4.0f;
   // conditions to inflate edge-matching cuts
   float long_edge_dr = 50.0f;
@@ -142,19 +142,22 @@ struct gbts_match_graph_edges_params {
   float cut_dcurv_max = 0.001f;
   // |eta_1-eta_2| <= cut_deta_max.
   float cut_deta_max = 0.007f;
-  float deta_inflation = 0.003f;
+  // added to cut_deta_max for long edges; 0 as on the CPU
+  float deta_inflation = 0.f;
   // tuning to tighten eta cut for high pT edges
   float less_scattering_curv = 1e-4f;
   float much_less_scattering_curv = 3e-5f;
   // deta_max *= 1.0f-high_pT_correction*((curv < less_scattering_curv) + (curv
-  // < much_less_scattering_curv))
-  float high_pT_correction = 0.2f;
-  // tighten cuts a low eta and loosen at high eta to account for material
-  float eta_correction = 0.2f;
+  // < much_less_scattering_curv)); 0 as on the CPU
+  float high_pT_correction = 0.f;
+  // tighten cuts a low eta and loosen at high eta to account for material; 0
+  // as on the CPU
+  float eta_correction = 0.f;
   float eta_low_threshold = 1.6f;
   float eta_high_threshold = 2.7f;
-  // cut on dphi/dphi_max + dcurv/dcurv_max + deta/deta_max
-  float cut_ratio_sum_max = 1.3f;
+  // cut on dphi/dphi_max + dcurv/dcurv_max + deta/deta_max; 0 switches it
+  // off, as on the CPU
+  float cut_ratio_sum_max = 0.f;
 };
 
 // Delta-phi window of a bin pair, computed on the device from the radial

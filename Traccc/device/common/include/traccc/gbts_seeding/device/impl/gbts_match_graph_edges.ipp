@@ -136,8 +136,9 @@ TRACCC_HOST_DEVICE inline void gbts_match_graph_edges(
         continue;
       }
 
-      if (deta_cut_ratio + dPhi_cut_ratio + dcurv_cut_ratio >
-          cut_ratio_sum_max) {
+      if (cut_ratio_sum_max > 0.f &&
+          deta_cut_ratio + dPhi_cut_ratio + dcurv_cut_ratio >
+              cut_ratio_sum_max) {
         continue;
       }
 
