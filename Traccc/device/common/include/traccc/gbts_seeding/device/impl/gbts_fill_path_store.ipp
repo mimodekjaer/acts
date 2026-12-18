@@ -135,6 +135,7 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
       continue;
     }
     unsigned char length = 1;
+    bool fitted = true;
     for (unsigned int i = depth - 1u; i > 0u; --i) {
       const unsigned int edge = chain[i - 1u];
       outer = inner;
@@ -142,9 +143,15 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
       if (!details::gbts_kalman_update(
               state, inner, outer, d_bin_links[d_edge_link[edge]], fit_params,
               payload.min_z0, payload.max_z0)) {
+        fitted = false;
         break;
       }
       length++;
+    }
+    // as on the CPU, a path whose fit fails on the way in makes no seed; its
+    // inner hits would be part of the seed without being fitted
+    if (!fitted) {
+      continue;
     }
     if (length < d_bin_links[d_edge_link[root]].min_seed_level) {
       continue;
