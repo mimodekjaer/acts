@@ -203,8 +203,8 @@ struct gbts_fit_segments_params {
   // Softest track kept, as a fraction of the minimum pT of the seeding.
   float min_pt_fraction = 0.5f;
   // A fitted path is rejected if |q/pT| * post_fit_q_over_pt_factor exceeds
-  // max_q_over_pt; 0 switches the cut off.
-  float post_fit_q_over_pt_factor = 1.5f;
+  // max_q_over_pt; 0 switches the cut off, as on the CPU.
+  float post_fit_q_over_pt_factor = 0.f;
 
   // Initial variance of (y' (edgeFrameY), sin(phi), q/pT):
   // - y' (edgeFrameY): 0.25 mm^2
@@ -241,8 +241,8 @@ struct gbts_convert_seeds_params {
   // Region switch for "tight" bidding:
   // cot(theta) = sinh(eta) = tight_bid_cot_threshold
   //   -> sinh(0.88) ~ 1.0, so tracks with |eta| < 0.88 get tighter
-  //   hit-sharing cuts.
-  float tight_bid_cot_threshold = 1.0f;
+  //   hit-sharing cuts. 0 switches them off, as on the CPU.
+  float tight_bid_cot_threshold = 0.f;
 };
 
 // SP counting cuts for device::gbts_count_spacepoints_by_layer

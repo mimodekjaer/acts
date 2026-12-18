@@ -84,7 +84,10 @@ TRACCC_HOST_DEVICE inline void gbts_convert_seeds(
     best_for_hit +=
         (prop_idx == (d_hit_bids[seed.nodes[seed.size - 1]] & 0xFFFFFFFFLL));
 
-    if (best_for_hit < best_hit_frac * static_cast<float>(seed.size)) {
+    // as on the CPU: rejected if better seeds own more than best_hit_frac of
+    // its hits
+    if (static_cast<float>(seed.size - best_for_hit) >
+        best_hit_frac * static_cast<float>(seed.size)) {
       continue;
     }
     const int first_middle = details::gbts_first_order_middle(seed);

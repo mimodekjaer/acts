@@ -184,7 +184,12 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
                         .q_over_pt = state.transverse[2],
                         .length = length};
     }
-    const int qual = static_cast<int>(fit_params.qual_scale * state.score);
+    // mean score per space point, as on the CPU, scaled to the range of the
+    // score of the longest path
+    const int qual = static_cast<int>(
+        fit_params.qual_scale *
+        static_cast<float>(gbts_consts::max_seed_candidate_length) *
+        state.score / static_cast<float>(length + 1u));
     d_seed_proposals[path_idx] = int2{qual, static_cast<int>(path_idx)};
 
     // Bid for the path's last edge. The loser is marked ambiguous.
