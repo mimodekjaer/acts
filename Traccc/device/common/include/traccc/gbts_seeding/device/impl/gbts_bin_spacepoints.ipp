@@ -101,15 +101,26 @@ TRACCC_HOST_DEVICE inline void gbts_bin_spacepoints(
       const unsigned int surface_index =
           static_cast<unsigned int>(geo_id.index());
 
+      // the surfaces of the volume, up to the (UINT_MAX, UINT_MAX) that ends
+      // them; a surface not among them is on no GBTS layer, as on the CPU
+      bool found = false;
       for (unsigned int surface =
                static_cast<unsigned int>(-1 * (begin_or_bin + 1));
            surface < payload.surfaceMapSize; surface++) {
         const std::pair<unsigned int, unsigned int> surfaceBinPair =
             surfaceToLayerMap[surface];
-        if (surfaceBinPair.first == surface_index) {
-          layerIdx = surfaceBinPair.second;
+        if (surfaceBinPair.first == UINT_MAX) {
           break;
         }
+        if (surfaceBinPair.first == surface_index) {
+          layerIdx = surfaceBinPair.second;
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        reducedSP[globalIndex].w = -CHAR_MAX - 1;
+        continue;
       }
     } else {
       layerIdx = static_cast<unsigned int>(begin_or_bin);

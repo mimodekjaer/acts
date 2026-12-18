@@ -82,6 +82,8 @@ bool gbts_seedfinder_config::setLinkingScheme(
                        1);  // start of this volume's surfaces in the map + 1
         for (std::pair<unsigned int, unsigned int> pair : surfacesInVolume)
           surfaceToLayerMap.push_back(pair);
+        // ends the surfaces of this volume
+        surfaceToLayerMap.push_back(std::make_pair(UINT_MAX, UINT_MAX));
       }
       volumeToLayerMap_unordered.push_back(std::make_pair(
           bin, current_volume));  // layerIdx if not split, begin-index in
@@ -124,9 +126,9 @@ bool gbts_seedfinder_config::setLinkingScheme(
                                       << " volumes");
   TRACCC_INFO("The maximum volume index in the layer map is "
               << volumeToLayerMap.size());
-  TRACCC_INFO("surface to layer map has " << surfaceToLayerMap.size()
-                                          << " geo IDs from " << split_volumes
-                                          << " multi-layer volumes");
+  TRACCC_INFO("surface to layer map has "
+              << surfaceToLayerMap.size() - split_volumes << " geo IDs from "
+              << split_volumes << " multi-layer volumes");
   TRACCC_INFO("layer info found for " << nLayers << " layers");
   TRACCC_INFO(binTables.size() << " linked layer-eta bins for GBTS");
 
