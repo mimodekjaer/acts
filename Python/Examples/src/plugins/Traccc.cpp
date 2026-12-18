@@ -316,7 +316,7 @@ void addAlgorithms(py::module_& m) {
       TracccDeviceGbtsSeedingAlg, m, "TracccDeviceGbtsSeedingAlg", detector,
       inputSpacepoints, inputMeasurements, outputSeeds, layerMappingFile,
       connectionTableFile, minPt, collisionRegionMin, collisionRegionMax,
-      gbtsConfig);
+      useAdaptiveCuts, gbtsConfig);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(TracccDeviceTrackParamEstimationAlg, m,
                                 "TracccDeviceTrackParamEstimationAlg", detector,

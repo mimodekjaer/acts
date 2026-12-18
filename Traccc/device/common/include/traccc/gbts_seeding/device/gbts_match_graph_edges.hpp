@@ -33,6 +33,10 @@ struct gbts_match_graph_edges_payload {
   vecmem::data::vector_view<const short4> edge_params;
   /// (outer, inner) node indices per edge
   vecmem::data::vector_view<const uint2> edge_nodes;
+  /// Bin link index per edge
+  vecmem::data::vector_view<const unsigned int> edge_link;
+  /// Bin links, with their tau ratio cuts
+  vecmem::data::vector_view<const gbts_bin_link> bin_links;
   /// Per node: [node] and [node + 1] are the begin and end of the bucket of
   /// edges entering the node (nSp + 1 entries).
   vecmem::data::vector_view<const unsigned int> num_outgoing_edges;

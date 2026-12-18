@@ -182,11 +182,14 @@ bool gbts_seedfinder_config::setGbtsGeometry(
   for (const Acts::Experimental::GbtsBinGroup& group : geometry.binGroups()) {
     for (const Acts::Experimental::GbtsBinLink& link : group.links) {
       binTables.emplace_back(
-          group.bin, gbts_bin_link{.bin = link.bin,
-                                   .min_seed_level = link.minSeedLevel,
-                                   .magnetic_field = {link.magneticField[0],
-                                                      link.magneticField[1]},
-                                   .rad_len = link.radLen});
+          group.bin,
+          gbts_bin_link{
+              .bin = link.bin,
+              .min_seed_level = link.minSeedLevel,
+              .magnetic_field = {link.magneticField[0], link.magneticField[1]},
+              .rad_len = link.radLen,
+              .tau_ratio_cut_inner = link.tauRatioCutInner,
+              .tau_ratio_cut_outer = link.tauRatioCutOuter});
     }
   }
 

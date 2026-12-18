@@ -140,9 +140,8 @@ struct gbts_match_graph_edges_params {
   float cut_dphi_max = 0.012f;
   // |curv_1 - curv_2| <= cut_dcurv_max  (curv = dphi/dr).
   float cut_dcurv_max = 0.001f;
-  // |eta_1-eta_2| <= cut_deta_max.
-  float cut_deta_max = 0.007f;
-  // added to cut_deta_max for long edges; 0 as on the CPU
+  // |exp(eta_inner - eta_outer) - 1| <= the tau ratio cut of the bin links
+  // of the two edges, plus deta_inflation for long edges; 0 as on the CPU
   float deta_inflation = 0.f;
   // tuning to tighten eta cut for high pT edges
   float less_scattering_curv = 1e-4f;
@@ -268,6 +267,11 @@ struct gbts_bin_link {
   // Radiation lengths crossed from the inner to the outer bin, the outer
   // layer included, for the tracking filter.
   float rad_len = 0.025f;
+  // Cut on |exp(eta_inner - eta_outer) - 1| of two matched edges, for an
+  // edge on this link as the inner and as the outer one; the looser of the
+  // two edges' values applies.
+  float tau_ratio_cut_inner = 0.007f;
+  float tau_ratio_cut_outer = 0.007f;
 };
 
 // Main configuration struct for the GBTS seeding algorithm.

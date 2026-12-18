@@ -32,6 +32,10 @@ TRACCC_HOST_DEVICE inline void gbts_match_graph_edges(
     const gbts_match_graph_edges_payload& payload) {
   const vecmem::device_vector<const short4> d_edge_params(payload.edge_params);
   const vecmem::device_vector<const uint2> d_edge_nodes(payload.edge_nodes);
+  const vecmem::device_vector<const unsigned int> d_edge_link(
+      payload.edge_link);
+  const vecmem::device_vector<const gbts_bin_link> d_bin_links(
+      payload.bin_links);
   const vecmem::device_vector<const unsigned int> d_num_outgoing_edges(
       payload.num_outgoing_edges);
   vecmem::device_vector<unsigned char> d_num_neighbours(payload.num_neighbours);
@@ -41,7 +45,6 @@ TRACCC_HOST_DEVICE inline void gbts_match_graph_edges(
   const float cut_dphi_max = payload.gbts_match_graph_edges_params.cut_dphi_max;
   const float cut_dcurv_max =
       payload.gbts_match_graph_edges_params.cut_dcurv_max;
-  const float cut_deta_max = payload.gbts_match_graph_edges_params.cut_deta_max;
   const float cut_ratio_sum_max =
       payload.gbts_match_graph_edges_params.cut_ratio_sum_max;
   const float deta_inflation =
@@ -86,6 +89,8 @@ TRACCC_HOST_DEVICE inline void gbts_match_graph_edges(
     // [exp_eta, curv, phi_z, phi_w], inflate cuts
 
     const float eta2 = params1.first.x;
+    const float tau_ratio_cut_inner =
+        d_bin_links[d_edge_link[globalIndex]].tau_ratio_cut_inner;
     const float Phi2 = params1.first.z;
     const float curv2 = params1.first.y;
 
@@ -105,9 +110,12 @@ TRACCC_HOST_DEVICE inline void gbts_match_graph_edges(
           payload.edge_params_decoder.decode_edge_params(
               d_edge_params[edge2_idx]);
 
-      // adaptive eta cut based on edge length and curvature
+      // the looser of the tau ratio cuts of the two bin links, as on the CPU,
+      // widened for long edges and by curvature and eta below
       float deta_max =
-          cut_deta_max + deta_inflation * (params2.second || params1.second);
+          math::max(tau_ratio_cut_inner,
+                    d_bin_links[d_edge_link[edge2_idx]].tau_ratio_cut_outer) +
+          deta_inflation * (params2.second || params1.second);
       const float curv = 0.5f * math::fabs(curv2 + params2.first.y);
       const float eta = 0.5f * math::fabs(eta2 + params2.first.x);
       const float corr = static_cast<float>((curv < less_scattering_curv) +
@@ -117,8 +125,9 @@ TRACCC_HOST_DEVICE inline void gbts_match_graph_edges(
           1 - eta_correction * (eta < eta_low_threshold) +
           eta_correction * (eta > eta_high_threshold);
       deta_max *= eta_correction_factor * high_pT_factor;
+      // |tau ratio - 1| of the CPU: exp(-eta_outer) / exp(-eta_inner) - 1
       const float deta_cut_ratio =
-          math::fabs(eta2 - params2.first.x) / deta_max;
+          math::fabs(math::exp(eta2 - params2.first.x) - 1.f) / deta_max;
       if (deta_cut_ratio > 1.0f) {  // bad match
         continue;
       }

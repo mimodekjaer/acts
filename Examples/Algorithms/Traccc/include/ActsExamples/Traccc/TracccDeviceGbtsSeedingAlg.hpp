@@ -52,6 +52,9 @@ class TracccDeviceGbtsSeedingAlg final : public IAlgorithm {
     /// z range of the collision region, at the beamline
     double collisionRegionMin = -160 * Acts::UnitConstants::mm;
     double collisionRegionMax = 160 * Acts::UnitConstants::mm;
+    /// Widen the tau ratio cut of layer pairs that skip a pixel barrel layer
+    /// or leave the pixel barrel, as the CPU GraphBasedSeedingAlgorithm
+    bool useAdaptiveCuts = true;
     /// The remaining traccc GBTS settings. The layer linking is filled from
     /// the files above, and the z0 range from the collision region.
     traccc::gbts_seedfinder_config gbtsConfig;

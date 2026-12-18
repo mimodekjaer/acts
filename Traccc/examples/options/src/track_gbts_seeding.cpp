@@ -101,12 +101,6 @@ track_gbts_seeding::track_gbts_seeding() : interface("GBTS Options") {
           ->default_value(
               gbts_config.gbts_match_graph_edges_params.cut_dcurv_max),
       "cut_dcurv_max for edge matching [1/mm]");
-  m_desc.add_options()(
-      "cut_deta_max",
-      po::value(&gbts_config.gbts_match_graph_edges_params.cut_deta_max)
-          ->default_value(
-              gbts_config.gbts_match_graph_edges_params.cut_deta_max),
-      "cut_deta_max for edge matching");
   m_desc.add_options()("max_num_neighbours",
                        po::value(&gbts_config.max_num_neighbours)
                            ->default_value(gbts_config.max_num_neighbours),
@@ -257,10 +251,6 @@ std::unique_ptr<configuration_printable> track_gbts_seeding::as_printable()
       "edge matching delta curv max ",
       std::format("{:.5f} ",
                   gbts_config.gbts_match_graph_edges_params.cut_dcurv_max)));
-  cat->add_child(std::make_unique<configuration_kv_pair>(
-      "edge matching delta eta max ",
-      std::format("{:.5f} ",
-                  gbts_config.gbts_match_graph_edges_params.cut_deta_max)));
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "max neighbours ", std::format("{} ", gbts_config.max_num_neighbours)));
   cat->add_child(std::make_unique<configuration_kv_pair>(

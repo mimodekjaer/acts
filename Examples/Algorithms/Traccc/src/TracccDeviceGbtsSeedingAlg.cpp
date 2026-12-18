@@ -90,6 +90,10 @@ traccc::gbts_seedfinder_config TracccDeviceGbtsSeedingAlg::makeGbtsConfig()
         "of this geometry?");
   }
 
+  if (m_cfg.useAdaptiveCuts) {
+    assignAdaptiveTauRatioCuts(connections, layerDescriptions);
+  }
+
   // detray identifier of every sensitive surface of a GBTS pixel layer, with
   // the id of its layer
   std::vector<std::pair<std::uint64_t, GbtsExperimentLayerId>> detrayLayers;

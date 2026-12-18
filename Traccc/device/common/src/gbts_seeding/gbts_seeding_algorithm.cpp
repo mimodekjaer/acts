@@ -236,6 +236,8 @@ auto gbts_seeding_algorithm::create_edges(
       .gbts_match_graph_edges_params = cfg.gbts_match_graph_edges_params,
       .edge_params = edge_params_buf,
       .edge_nodes = edge_nodes_buf,
+      .edge_link = edge_link_buf,
+      .bin_links = m_bin_links_buffer,
       .num_outgoing_edges = num_outgoing_edges_buf,
       .num_neighbours = num_neighbours_buf,
       .neighbours = neighbours_buf,
