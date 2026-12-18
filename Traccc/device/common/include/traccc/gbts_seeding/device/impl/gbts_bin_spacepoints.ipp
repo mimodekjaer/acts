@@ -116,16 +116,19 @@ TRACCC_HOST_DEVICE inline void gbts_bin_spacepoints(
     }
     float cluster_diameter = measurement.diameter();
     const int type = static_cast<int>(layerType[layerIdx]);
-    if (type == 1 &&
+    const bool doTauCut =
+        payload.gbts_count_spacepoints_by_layer_params.doTauCut;
+    if (doTauCut && type == 1 &&
         cluster_diameter >
             payload.gbts_count_spacepoints_by_layer_params.type1_max_width) {
       reducedSP[globalIndex].w = -CHAR_MAX - 1;
       continue;
     }
-    cluster_diameter =
-        (payload.gbts_count_spacepoints_by_layer_params.doTauCut && type != 0)
-            ? static_cast<float>(-1 * type)
-            : cluster_diameter;
+    // w < 0 marks an endcap node; a barrel node without the cut carries no
+    // width, so it gets no tau window
+    cluster_diameter = (type != 0) ? static_cast<float>(-1 * type)
+                       : doTauCut  ? cluster_diameter
+                                   : 0.f;
 
     const std::array<float, 3u> pos = spacepoint.global();
     reducedSP[globalIndex] = float4{pos[0], pos[1], pos[2], cluster_diameter};

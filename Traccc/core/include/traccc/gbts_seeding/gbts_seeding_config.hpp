@@ -249,10 +249,13 @@ struct gbts_convert_seeds_params {
 
 // SP counting cuts for device::gbts_count_spacepoints_by_layer
 struct gbts_count_spacepoints_by_layer_params {
-  // Maximum cluster width allowed on "type 1" layers.
-  float type1_max_width = 0.2f;
-  // If true, apply the cluster-width / tau cut at SP-counting time.
-  bool doTauCut = true;
+  // Maximum cluster width allowed on "type 1" layers, maxEndcapClusterWidth of
+  // the CPU.
+  float type1_max_width = 0.35f;
+  // If true, apply the cluster-width cuts: the width limit on "type 1" layers
+  // and the tau window of barrel nodes. Off by default, as
+  // useClusterWidthCuts on the CPU.
+  bool doTauCut = false;
 };
 
 // An outer layer-eta bin linked to an inner one, with the values of the
